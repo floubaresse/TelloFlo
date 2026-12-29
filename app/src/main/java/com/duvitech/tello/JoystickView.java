@@ -116,6 +116,7 @@ public class JoystickView extends View {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
+                if (activePointerId != -1) return true;
                 activePointerId = event.getPointerId(event.getActionIndex());
                 touched = true;
                 updateThumb(event);
@@ -123,8 +124,10 @@ public class JoystickView extends View {
             case MotionEvent.ACTION_MOVE:
                 updateThumb(event);
                 return true;
-            case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
+                if (event.getPointerId(event.getActionIndex()) == activePointerId) reset();
+                return true;
+            case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 reset();
                 return true;

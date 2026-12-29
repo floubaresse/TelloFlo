@@ -69,6 +69,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private boolean lowBatteryWarned = false;
     private boolean isArmed = false;
+    private int neutralRepeats = 0;
 
     private final Handler rcHandler = new Handler(Looper.getMainLooper());
     private final Runnable rcRunnable = new Runnable() {
@@ -210,7 +211,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         int pitch    = (int)((padRY != 0 ? -padRY : -touchRY) * s);
         int throttle = (int)((padLY != 0 ? -padLY : -touchLY) * s);
         int yaw      = (int)((padLX != 0 ? padLX : touchLX) * s);
-        if (roll == 0 && pitch == 0 && throttle == 0 && yaw == 0) return;
+        if (roll == 0 && pitch == 0 && throttle == 0 && yaw == 0) {
+            // Sticks released: send a few neutral commands so the drone stops (UDP may drop some)
+            if (neutralRepeats <= 0) return;
+            neutralRepeats--;
+        } else {
+            neutralRepeats = 3;
+        }
         sendCommand("rc " + roll + " " + pitch + " " + throttle + " " + yaw);
     }
 
