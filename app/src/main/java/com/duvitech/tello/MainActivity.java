@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -57,6 +61,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private UDPClient client;
     private UDPStatusServer statusServer;
     private SurfaceHolder surfaceHolder;
+    private ConnectivityManager cm;
+    private ConnectivityManager.NetworkCallback wifiCallback;
 
     private volatile int touchLX, touchLY, touchRX, touchRY;
     private volatile int padLX, padLY, padRX, padRY;
@@ -108,6 +114,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         findViewById(R.id.btnFlipL).setOnClickListener(v -> sendCommand("flip l"));
         findViewById(R.id.btnFlipR).setOnClickListener(v -> sendCommand("flip r"));
 
+        bindToWifi();
+
         try {
             client = new UDPClient();
             sendCommand("command");
@@ -127,6 +135,47 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
 
         rcHandler.postDelayed(rcRunnable, 500);
+    }
+
+    // The Tello AP has no internet, so Android marks it unvalidated and routes sockets over cellular.
+    // Force this process onto the Wi-Fi network.
+    private void bindToWifi() {
+        cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return;
+        for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                cm.bindProcessToNetwork(n);
+                break;
+            }
+        }
+        wifiCallback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) {
+                if (cm.bindProcessToNetwork(network)) {
+                    runOnUiThread(() -> reconnectClient());
+                }
+            }
+            @Override public void onLost(Network network) {
+                cm.bindProcessToNetwork(null);
+            }
+        };
+        cm.requestNetwork(new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build(), wifiCallback);
+    }
+
+    private void reconnectClient() {
+        if (isFinishing() || client == null) return;
+        try {
+            client.close();
+            client = new UDPClient();
+            sendCommand("command");
+            sendCommand("speed " + SPEEDS[speedIndex]);
+            setStatus("● CONNECTED");
+        } catch (Exception e) {
+            Log.e(TAG, "Reconnect error: " + e.getMessage());
+        }
     }
 
     private void updateStatus(String display, int battery, boolean connected) {
@@ -269,6 +318,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onDestroy() {
         rcHandler.removeCallbacks(rcRunnable);
+        if (cm != null && wifiCallback != null) {
+            try { cm.unregisterNetworkCallback(wifiCallback); } catch (Exception ignored) {}
+            cm.bindProcessToNetwork(null);
+        }
         if (videoDecoder != null) videoDecoder.stopDecoding();
         if (statusServer != null) statusServer.stopServer();
         if (client != null) client.close();
