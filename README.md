@@ -1,8 +1,10 @@
-# TelloNO
+# TelloFlo
 
-**Open-source Tello drone FPV controller for Android — built by MusanaINC**
+**Open-source Tello drone FPV controller for Android**
 
-TelloNO is a clean, dark-themed FPV controller for the Ryze Tello drone. Built from scratch using Android MediaCodec for low-latency H.264 video — no GStreamer, no closed SDKs. Built and tested on GrapheneOS, Pixel 8a, Android 16.
+> TelloFlo is a fork of [TelloNO](https://github.com/Monks103/TelloNO) by MusanaINC (Monks103). Full credit for the original app, UI and video pipeline goes to the original project. This fork adds changes such as a confirmation dialog on the on-screen STOP (emergency) button, since cutting the motors makes the drone fall.
+
+TelloFlo is a clean, dark-themed FPV controller for the Ryze Tello drone. Built from scratch using Android MediaCodec for low-latency H.264 video — no GStreamer, no closed SDKs. Built and tested on GrapheneOS, Pixel 8a, Android 16.
 
 ---
 
@@ -17,6 +19,7 @@ TelloNO is a clean, dark-themed FPV controller for the Ryze Tello drone. Built f
 - **Speed modes** — LOW / MED / HIGH (30 / 60 / 100)
 - **Safety arm** — Start button arms before takeoff, never kills props mid-flight
 - **Low battery warning** — vibration + HUD alert at ≤20%
+- **Emergency stop confirmation** — on-screen STOP asks for confirmation before cutting the motors
 - **Flip buttons** — on-screen (↑F ←L →R ↓B) and gamepad (Y/X/B)
 - **Immersive mode** — system bars hidden, screen always on while flying
 
@@ -54,8 +57,8 @@ TelloNO is a clean, dark-themed FPV controller for the Ryze Tello drone. Built f
 ## Build
 
 ```bash
-git clone https://github.com/monks103/TelloNO.git
-cd TelloNO
+git clone https://github.com/floubaresse/TelloFlo.git
+cd TelloFlo
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -102,8 +105,8 @@ and press each button to see its real index, then add a profile for it.
 
 ## Credits
 
-Originally inspired by [duvitech-llc/Tello-SDK-Android](https://github.com/duvitech-llc/Tello-SDK-Android).  
-Rewritten with MediaCodec video, new UI, and all features above by MusanaINC.
+- Forked from [Monks103/TelloNO](https://github.com/Monks103/TelloNO) by MusanaINC, who rewrote the app with MediaCodec video, the new UI, and most features above.
+- TelloNO was originally inspired by [duvitech-llc/Tello-SDK-Android](https://github.com/duvitech-llc/Tello-SDK-Android).
 
 ---
 
