@@ -108,7 +108,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
         findViewById(R.id.btnTakeoff).setOnClickListener(v -> { sendCommand("takeoff"); setStatus("● TAKEOFF"); });
         findViewById(R.id.btnLand).setOnClickListener(v -> { sendCommand("land"); setStatus("● LANDING"); isArmed = false; });
-        findViewById(R.id.btnEmergency).setOnClickListener(v -> { sendCommand("emergency"); setStatus("⚠ EMERGENCY"); isArmed = false; });
+        findViewById(R.id.btnEmergency).setOnClickListener(v ->
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("Emergency stop")
+                .setMessage("This will cut the motors and the drone will fall. Continue?")
+                .setPositiveButton("STOP MOTORS", (d, w) -> { sendCommand("emergency"); setStatus("⚠ EMERGENCY"); isArmed = false; })
+                .setNegativeButton("Cancel", null)
+                .show());
 
         btnSpeed.setOnClickListener(v -> cycleSpeed(1));
         findViewById(R.id.btnSpeedUp).setOnClickListener(v -> cycleSpeed(1));
