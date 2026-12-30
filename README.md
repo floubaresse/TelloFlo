@@ -1,58 +1,37 @@
 # TelloFlo
 
-**Open-source Tello drone FPV controller for Android**
+An Android FPV controller for the Ryze Tello drone, forked from
+[TelloNO](https://github.com/Monks103/TelloNO) by MusanaINC (Monks103).
 
-> TelloFlo is a fork of [TelloNO](https://github.com/Monks103/TelloNO) by MusanaINC (Monks103). Full credit for the original app, UI and video pipeline goes to the original project. This fork adds changes such as a confirmation dialog on the on-screen STOP (emergency) button, since cutting the motors makes the drone fall.
+TelloFlo keeps TelloNO's architecture and features. For the feature list, gamepad mapping,
+requirements, technical details and the laptop companion, see the
+[original README](https://github.com/Monks103/TelloNO#readme). This page only covers what
+this fork changes.
 
-TelloFlo is a clean, dark-themed FPV controller for the Ryze Tello drone. Built from scratch using Android MediaCodec for low-latency H.264 video — no GStreamer, no closed SDKs. Built and tested on GrapheneOS, Pixel 8a, Android 16.
+## Changes in this fork
 
----
+### Safety
+- **Emergency stop confirmation** — the on-screen STOP button now opens a dialog
+  ("STOP MOTORS" / "Cancel") before sending `emergency`, since cutting the motors makes the
+  drone fall. (The gamepad Select button still sends `emergency` immediately.)
+- **Neutral RC on stick release** — when the sticks are released, a few neutral `rc` commands
+  are sent so the drone stops moving even if some UDP packets are dropped.
 
-## Features
+### Connectivity
+- **Wi-Fi binding** — the Tello access point has no internet, so Android marks it unvalidated
+  and may route traffic over cellular. The app now binds the process to the Wi-Fi network and
+  recreates the UDP client when Wi-Fi becomes available.
+- **Automatic reconnect** — the connection is retried every 5 seconds, and the video stream
+  is re-requested on connect.
 
-- **Full-screen FPV video** — H.264 via Android MediaCodec, auto-starts on connect
-- **Dark transparent UI** — overlays stay out of the way of the feed
-- **Dual joystick touch controls** — cyan glow, -100 to 100 output, 20Hz RC loop
-- **Bluetooth gamepad support** — 8BitDo and standard XInput controllers
-- **Photo capture** — saves to gallery (Pictures/TelloNO)
-- **MP4 video recording** — proper .mp4 via MediaMuxer, shareable anywhere
-- **Speed modes** — LOW / MED / HIGH (30 / 60 / 100)
-- **Safety arm** — Start button arms before takeoff, never kills props mid-flight
-- **Low battery warning** — vibration + HUD alert at ≤20%
-- **Emergency stop confirmation** — on-screen STOP asks for confirmation before cutting the motors
-- **Flip buttons** — on-screen (↑F ←L →R ↓B) and gamepad (Y/X/B)
-- **Immersive mode** — system bars hidden, screen always on while flying
+### Video and media
+- **SPS/PPS detection** — SPS/PPS are detected from the incoming stream instead of being
+  hardcoded.
+- **4:3 aspect ratio** — video and photos keep the Tello's 4:3 aspect ratio.
+- **Media location** — photos and recordings are saved to `DCIM/TelloNO`.
 
----
-
-## Gamepad Mapping
-
-| Button | Action |
-|--------|--------|
-| Start | Arm (enable SDK mode) |
-| L2 | Takeoff |
-| L1 | Land |
-| R1 | Toggle recording |
-| R2 | Photo |
-| Select | Emergency stop |
-| A | Toggle video |
-| Y / X / B | Flip forward / left / right |
-| D-pad Up/Down | Speed up / down |
-| Left stick | Throttle + yaw |
-| Right stick | Roll + pitch |
-
----
-
-## Requirements
-
-- Tested on GrapheneOS, Pixel 8a, Android 16 (min API 26; untested on other devices/OS)
-- Ryze Tello drone
-- Connect phone to Tello WiFi before launching
-
-> **GrapheneOS users:** grant Network permission in  
-> Settings → Apps → TelloNO → Permissions → Local network
-
----
+### Controls
+- **Joystick fix** — improved multi-touch pointer handling for the on-screen joysticks.
 
 ## Build
 
@@ -63,54 +42,15 @@ cd TelloFlo
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Requires Android SDK 34 and Java 17+.
-
----
-
-## Laptop Companion
-
-Fly from your laptop with a gamepad using the included Python companion:
-
-```bash
-cd companion
-pip install -r requirements.txt
-# connect to Tello WiFi, then:
-python3 tello_companion.py
-```
-
-Same gamepad mapping as the app. Photos and recordings saved locally. Press **A** to
-open a live video window (handy for feeding an HDMI-in FPV headset from your laptop's
-display output).
-
-Button mapping is per-controller (see `CONTROLLER_PROFILES` in `tello_companion.py`) —
-an 8BitDo profile ships by default. If your pad's buttons don't line up (common on
-handhelds with a built-in controller, e.g. GPD Win Max), run:
-
-```bash
-python3 tello_companion.py --discover
-```
-
-and press each button to see its real index, then add a profile for it.
-
----
-
-## Technical Details
-
-- **Video:** UDP port 11111, Annex B H.264, SPS/PPS hardcoded for Tello 960×720
-- **Commands:** UDP port 8889 → 192.168.10.1 (Tello text SDK)
-- **Telemetry:** UDP port 8890 (battery, altitude)
-- **No native libraries** — pure Java + Android SDK
-
----
+Requires Android SDK 34 and Java 17+. Connect the phone to the Tello Wi-Fi before launching.
 
 ## Credits
 
-- Forked from [Monks103/TelloNO](https://github.com/Monks103/TelloNO) by MusanaINC, who rewrote the app with MediaCodec video, the new UI, and most features above.
-- TelloNO was originally inspired by [duvitech-llc/Tello-SDK-Android](https://github.com/duvitech-llc/Tello-SDK-Android).
-
----
+- [TelloNO](https://github.com/Monks103/TelloNO) by MusanaINC (Monks103) — the original app
+  this fork is based on.
+- TelloNO was itself inspired by
+  [duvitech-llc/Tello-SDK-Android](https://github.com/duvitech-llc/Tello-SDK-Android).
 
 ## License
 
-MIT — see [LICENSE](LICENSE)  
-© 2026 MusanaINC
+MIT — see [LICENSE](LICENSE). © 2026 MusanaINC
