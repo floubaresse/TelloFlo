@@ -75,6 +75,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private android.os.ParcelFileDescriptor recordingPfd;
 
     private final Handler rcHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean telemetryConnected = false;
+    private static final long RETRY_INTERVAL_MS = 5000;
+    private final Runnable retryRunnable = new Runnable() {
+        @Override public void run() { retryConnection(); rcHandler.postDelayed(this, RETRY_INTERVAL_MS); }
+    };
     private final Runnable rcRunnable = new Runnable() {
         @Override public void run() { sendRc(); rcHandler.postDelayed(this, 50); }
     };
@@ -139,6 +144,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
 
         rcHandler.postDelayed(rcRunnable, 500);
+        rcHandler.postDelayed(retryRunnable, RETRY_INTERVAL_MS);
     }
 
     // The Tello AP has no internet, so Android marks it unvalidated and routes sockets over cellular.
@@ -170,19 +176,36 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void reconnectClient() {
-        if (isFinishing() || client == null) return;
+        if (isFinishing()) return;
         try {
-            client.close();
+            if (client != null) client.close();
             client = new UDPClient();
             sendCommand("command");
             sendCommand("speed " + SPEEDS[speedIndex]);
-            setStatus("● CONNECTED");
         } catch (Exception e) {
             Log.e(TAG, "Reconnect error: " + e.getMessage());
         }
     }
 
+    // While no telemetry is arriving, periodically rebind to Wi-Fi and re-send "command"
+    private void retryConnection() {
+        if (isFinishing() || telemetryConnected) return;
+        if (cm != null) {
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    cm.bindProcessToNetwork(n);
+                    break;
+                }
+            }
+        }
+        reconnectClient();
+    }
+
     private void updateStatus(String display, int battery, boolean connected) {
+        // Video is requested at startup before the drone may be reachable, so (re)request it once telemetry begins
+        if (connected && !telemetryConnected && videoRunning) sendCommand("streamon");
+        telemetryConnected = connected;
         tvStatus.setText(display);
         if (connected) {
             tvConnection.setText("●");
@@ -350,6 +373,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onDestroy() {
         rcHandler.removeCallbacks(rcRunnable);
+        rcHandler.removeCallbacks(retryRunnable);
         if (cm != null && wifiCallback != null) {
             try { cm.unregisterNetworkCallback(wifiCallback); } catch (Exception ignored) {}
             cm.bindProcessToNetwork(null);
