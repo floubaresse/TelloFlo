@@ -13,3 +13,5 @@
 .externalNativeBuild
 /.idea/
 /app/.cxx/
+*.logcat
+.venv/
