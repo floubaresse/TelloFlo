@@ -6,6 +6,7 @@ import android.media.MediaMuxer;
 import android.util.Log;
 import android.view.Surface;
 
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -26,6 +27,7 @@ public class TelloVideoDecoder extends Thread {
     private volatile boolean recording = false;
     private MediaMuxer muxer;
     private int muxerTrackIndex = -1;
+    private volatile byte[] streamSps, streamPps;
     private long muxerStartUs = -1;
 
     // Snapshot callback
@@ -49,27 +51,68 @@ public class TelloVideoDecoder extends Thread {
         }
     }
 
-    public void startRecording(String path) throws IOException {
-        MediaFormat format = MediaFormat.createVideoFormat("video/avc", 960, 720);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
-        format.setByteBuffer("csd-0", ByteBuffer.wrap(SPS));
-        format.setByteBuffer("csd-1", ByteBuffer.wrap(PPS));
-        muxer = new MediaMuxer(path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-        muxerTrackIndex = muxer.addTrack(format);
-        muxer.start();
-        muxerStartUs = -1;
-        recording = true;
-        Log.d(TAG, "Recording started: " + path);
+    public void startRecording(FileDescriptor fd) throws IOException {
+        startRecording(new MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4), "fd");
     }
 
-    public void stopRecording() {
+    public void startRecording(String path) throws IOException {
+        startRecording(new MediaMuxer(path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4), path);
+    }
+
+    // The muxer track is added once a keyframe with the stream's own SPS/PPS arrives
+    private synchronized void startRecording(MediaMuxer newMuxer, String label) {
+        muxer = newMuxer;
+        muxerTrackIndex = -1;
+        muxerStartUs = -1;
+        recording = true;
+        Log.d(TAG, "Recording armed: " + label);
+    }
+
+    private void startMuxerTrack() {
+        MediaFormat format = MediaFormat.createVideoFormat("video/avc", 960, 720);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
+        format.setByteBuffer("csd-0", ByteBuffer.wrap(streamSps));
+        format.setByteBuffer("csd-1", ByteBuffer.wrap(streamPps));
+        muxerTrackIndex = muxer.addTrack(format);
+        muxer.start();
+        Log.d(TAG, "Recording started");
+    }
+
+    public synchronized void stopRecording() {
         recording = false;
         if (muxer != null) {
-            try { muxer.stop(); muxer.release(); } catch (Exception e) { Log.e(TAG, "Muxer stop: " + e.getMessage()); }
+            try {
+                if (muxerTrackIndex >= 0) muxer.stop();
+                muxer.release();
+            } catch (Exception e) { Log.e(TAG, "Muxer stop: " + e.getMessage()); }
             muxer = null;
             muxerTrackIndex = -1;
             muxerStartUs = -1;
             Log.d(TAG, "Recording stopped");
+        }
+    }
+
+    // Extracts SPS (type 7) and PPS (type 8) NAL units, each prefixed with a 4-byte start code
+    private void captureParameterSets(byte[] data, int length) {
+        for (int i = 0; i + 4 < length; i++) {
+            int sc;
+            if (data[i] == 0 && data[i+1] == 0 && data[i+2] == 1) sc = 3;
+            else if (data[i] == 0 && data[i+1] == 0 && data[i+2] == 0 && data[i+3] == 1) sc = 4;
+            else continue;
+            int type = data[i + sc] & 0x1F;
+            if (type != 7 && type != 8) { i += sc - 1; continue; }
+            int end = length;
+            for (int j = i + sc; j + 2 < length; j++) {
+                if (data[j] == 0 && data[j+1] == 0 && (data[j+2] == 1 || (data[j+2] == 0 && j + 3 < length && data[j+3] == 1))) {
+                    end = j;
+                    break;
+                }
+            }
+            byte[] nal = new byte[4 + end - i - sc];
+            nal[3] = 1;
+            System.arraycopy(data, i + sc, nal, 4, nal.length - 4);
+            if (type == 7) streamSps = nal; else streamPps = nal;
+            i = end - 1;
         }
     }
 
@@ -119,18 +162,27 @@ public class TelloVideoDecoder extends Thread {
                 frameLen += len;
 
                 if (len < 1460) {
+                    captureParameterSets(frameBuf, frameLen);
                     // MP4 recording
-                    if (recording && muxer != null && muxerTrackIndex >= 0 && containsPicture(frameBuf, frameLen)) {
-                        try {
-                            long nowUs = System.nanoTime() / 1000;
-                            if (muxerStartUs < 0) muxerStartUs = nowUs;
-                            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                            info.offset = 0;
-                            info.size = frameLen;
-                            info.presentationTimeUs = nowUs - muxerStartUs;
-                            info.flags = isKeyFrame(frameBuf, frameLen) ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
-                            muxer.writeSampleData(muxerTrackIndex, ByteBuffer.wrap(frameBuf, 0, frameLen), info);
-                        } catch (Exception e) { Log.e(TAG, "Muxer write: " + e.getMessage()); }
+                    synchronized (this) {
+                        if (recording && muxer != null && containsPicture(frameBuf, frameLen)) {
+                            try {
+                                if (muxerTrackIndex < 0) {
+                                    if (streamSps != null && streamPps != null && isKeyFrame(frameBuf, frameLen))
+                                        startMuxerTrack();
+                                }
+                                if (muxerTrackIndex >= 0) {
+                                    long nowUs = System.nanoTime() / 1000;
+                                    if (muxerStartUs < 0) muxerStartUs = nowUs;
+                                    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                                    info.offset = 0;
+                                    info.size = frameLen;
+                                    info.presentationTimeUs = nowUs - muxerStartUs;
+                                    info.flags = isKeyFrame(frameBuf, frameLen) ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                                    muxer.writeSampleData(muxerTrackIndex, ByteBuffer.wrap(frameBuf, 0, frameLen), info);
+                                }
+                            } catch (Exception e) { Log.e(TAG, "Muxer write: " + e.getMessage()); }
+                        }
                     }
                     // snapshot callback
                     FrameCallback cb = snapshotCallback;

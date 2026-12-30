@@ -37,6 +37,7 @@ import com.duvitech.network.udp.UDPClient;
 import com.duvitech.network.udp.UDPStatusServer;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -70,6 +71,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private boolean lowBatteryWarned = false;
     private boolean isArmed = false;
     private int neutralRepeats = 0;
+    private Uri recordingUri;
+    private android.os.ParcelFileDescriptor recordingPfd;
 
     private final Handler rcHandler = new Handler(Looper.getMainLooper());
     private final Runnable rcRunnable = new Runnable() {
@@ -250,7 +253,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
         } else {
             sendCommand("streamoff");
-            if (videoDecoder != null) { videoDecoder.stopDecoding(); videoDecoder = null; }
+            if (videoDecoder != null) { videoDecoder.stopDecoding(); videoDecoder = null; finalizeRecording(); }
             videoRunning = false;
             btnVideo.setText(R.string.start_video);
             btnRecord.setText("⏺ REC");
@@ -261,19 +264,41 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (videoDecoder == null) { Toast.makeText(this, "Start video first", Toast.LENGTH_SHORT).show(); return; }
         if (videoDecoder.isRecording()) {
             videoDecoder.stopRecording();
+            finalizeRecording();
             btnRecord.setText("⏺ REC");
             Toast.makeText(this, "Recording saved", Toast.LENGTH_SHORT).show();
         } else {
             try {
                 String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-                File dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
-                File file = new File(dir, "tello_" + ts + ".mp4");
-                videoDecoder.startRecording(file.getAbsolutePath());
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Video.Media.DISPLAY_NAME, "tello_" + ts + ".mp4");
+                values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                values.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/TelloNO");
+                values.put(MediaStore.Video.Media.IS_PENDING, 1);
+                Uri uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException("MediaStore insert failed");
+                recordingUri = uri;
+                recordingPfd = getContentResolver().openFileDescriptor(uri, "rw");
+                videoDecoder.startRecording(recordingPfd.getFileDescriptor());
                 btnRecord.setText("⏹ STOP");
                 Toast.makeText(this, "Recording...", Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
+                finalizeRecording();
                 Toast.makeText(this, "Record failed: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             }
+        }
+    }
+
+    private void finalizeRecording() {
+        if (recordingPfd != null) {
+            try { recordingPfd.close(); } catch (IOException ignored) { }
+            recordingPfd = null;
+        }
+        if (recordingUri != null) {
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Video.Media.IS_PENDING, 0);
+            getContentResolver().update(recordingUri, done, null, null);
+            recordingUri = null;
         }
     }
 
@@ -282,7 +307,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Toast.makeText(this, "Start video first", Toast.LENGTH_SHORT).show();
             return;
         }
-        Bitmap bitmap = Bitmap.createBitmap(surfaceView.getWidth(), surfaceView.getHeight(), Bitmap.Config.ARGB_8888);
+        Bitmap bitmap = Bitmap.createBitmap(AspectSurfaceView.VIDEO_WIDTH, AspectSurfaceView.VIDEO_HEIGHT, Bitmap.Config.ARGB_8888);
         HandlerThread ht = new HandlerThread("PixelCopy");
         ht.start();
         PixelCopy.request(surfaceView, bitmap, result -> {
@@ -298,7 +323,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, "tello_" + ts + ".jpg");
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TelloNO");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/TelloNO");
             Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             if (uri != null) {
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
@@ -329,7 +354,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             try { cm.unregisterNetworkCallback(wifiCallback); } catch (Exception ignored) {}
             cm.bindProcessToNetwork(null);
         }
-        if (videoDecoder != null) videoDecoder.stopDecoding();
+        if (videoDecoder != null) { videoDecoder.stopDecoding(); finalizeRecording(); }
         if (statusServer != null) statusServer.stopServer();
         if (client != null) client.close();
         super.onDestroy();
@@ -414,6 +439,6 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
     @Override public void surfaceChanged(SurfaceHolder holder, int f, int w, int h) { surfaceHolder = holder; }
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
-        if (videoDecoder != null) { videoDecoder.stopDecoding(); videoDecoder = null; videoRunning = false; }
+        if (videoDecoder != null) { videoDecoder.stopDecoding(); videoDecoder = null; videoRunning = false; finalizeRecording(); }
     }
 }
